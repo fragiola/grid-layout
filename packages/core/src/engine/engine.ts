@@ -1353,13 +1353,16 @@ export function createGridLayoutEngine(
                 // the release's own position counts, whatever the frame had not drawn yet
                 current.pending = up;
                 frame(current);
-                commit(
-                    current,
-                    up,
-                    current.outside && current.kind === "move"
-                        ? elementAt(doc, up, current.element)
-                        : null,
-                );
+                // a listener of that frame ended the gesture (a cancel, a command): none to commit
+                if (session === current) {
+                    commit(
+                        current,
+                        up,
+                        current.outside && current.kind === "move"
+                            ? elementAt(doc, up, current.element)
+                            : null,
+                    );
+                }
                 swallowClick(doc);
             }),
             listen(doc, "pointercancel", (gone) => {
@@ -1807,7 +1810,8 @@ export function createGridLayoutEngine(
         current.data = last.data;
         current.pending = event;
         frame(current);
-        land(current, event);
+        // a listener of that frame ended the gesture: nothing lands
+        if (session === current) land(current, event);
     }
 
     // ─── the keyboard ───────────────────────────────────────────────────────────────────────
