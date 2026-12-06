@@ -55,6 +55,30 @@ describe("the root binding", () => {
         expect(told).not.toHaveBeenCalled();
     });
 
+    it("tells the mount once when it listens again (React StrictMode's second mount), and later changes once", () => {
+        const onLayoutChange = vi.fn();
+        const onBreakpointChange = vi.fn();
+        const floating: Layout = [{ id: "a", x: 0, y: 3, w: 2, h: 1 }];
+        const { binding } = bind({
+            defaultLayouts: { lg: floating },
+            breakpoints: { lg: 1000, sm: 0 },
+            cols: { lg: 12, sm: 4 },
+            defaultBreakpoint: "lg",
+            // narrower than `lg`: the engine moves to `sm` before the root listens
+            width: 500,
+            onLayoutChange,
+            onBreakpointChange,
+        });
+        binding.listenModel(() => {})();
+        binding.listenModel(() => {});
+        expect(onLayoutChange).toHaveBeenCalledTimes(1);
+        expect(onBreakpointChange.mock.calls).toEqual([["sm", 4]]);
+        binding.model.run("item.add", {
+            item: { id: "b", x: 0, y: 0, w: 1, h: 1 },
+        });
+        expect(onLayoutChange).toHaveBeenCalledTimes(2);
+    });
+
     it("applies a new controlled layout without telling it, and asks a render to undo a change the parent did not take", () => {
         const onLayoutChange = vi.fn();
         const rerender = vi.fn();

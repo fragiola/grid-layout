@@ -208,6 +208,8 @@ export function createGridLayoutRootBinding(
 
     /** the prop is being applied: its commit is not a change of the user's to tell */
     let syncing = false;
+    /** the mount was told: listening again (React StrictMode's second mount) only subscribes */
+    let mounted = false;
     let rules: Rules | undefined;
     let checkedAll: {
         prop: Readonly<Record<string, Layout>>;
@@ -255,6 +257,8 @@ export function createGridLayoutRootBinding(
                     rerender();
                 }
             });
+            if (mounted) return unsubscribe;
+            mounted = true;
             // the breakpoint the grid measured (or was told) before this listened: told on mount
             const now = model.get("breakpoint");
             const moved = now !== given.breakpoint;

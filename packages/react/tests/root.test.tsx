@@ -1,6 +1,6 @@
 import type { Layout } from "@fragiola/grid-layout";
 import { act, fireEvent, render, screen } from "@testing-library/react";
-import { Profiler, useState } from "react";
+import { Profiler, StrictMode, useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import { GridLayout, type RootProps, useGridLayout, veto } from "../src";
 import { cell, GEOMETRY, pointer, stubBrowser } from "./helpers";
@@ -107,6 +107,23 @@ describe("GridLayout.Root", () => {
             { default: expect.any(Array) },
         );
         expect(onLayoutChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("tells a corrected layout once on mount under StrictMode (D9)", () => {
+        const onLayoutChange = vi.fn();
+        render(
+            <StrictMode>
+                <Grid
+                    defaultLayout={[{ id: "a", x: 20, y: 5, w: 2, h: 2 }]}
+                    onLayoutChange={onLayoutChange}
+                />
+            </StrictMode>,
+        );
+        expect(onLayoutChange).toHaveBeenCalledTimes(1);
+        expect(onLayoutChange).toHaveBeenCalledWith(
+            [{ id: "a", x: 10, y: 0, w: 2, h: 2 }],
+            { default: expect.any(Array) },
+        );
     });
 
     it("renders no React commit while a drag stays over one cell", () => {
