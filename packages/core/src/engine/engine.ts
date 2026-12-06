@@ -425,15 +425,6 @@ export function createGridLayoutEngine(
         const layout = model.get("layout");
         const geometry = geometryOf();
         const shown = session?.preview ?? layout;
-        const rects: Record<string, PixelRect> = {};
-        if (geometry) {
-            for (const item of shown)
-                rects[item.id] = itemPixels(geometry, item);
-            // the item a pointer holds stays where it started: the engine draws it at the pointer
-            if (session && drawn(session)) {
-                rects[session.itemId] = session.startRect;
-            }
-        }
         return {
             items: itemsOf(layout),
             width: geometry?.width ?? 0,
@@ -445,7 +436,7 @@ export function createGridLayoutEngine(
             dir,
             geometry,
             layout,
-            rects,
+            rects: rectsOf(shown, geometry),
             gesture: session?.view,
             handled,
             draggable: settings.draggable,
@@ -454,6 +445,53 @@ export function createGridLayoutEngine(
                 native?.answer === false ||
                 (session?.kind === "drop" && session.refused),
         };
+    }
+
+    /** The shown items' boxes, built once per shown layout, geometry and held item. */
+    let boxed:
+        | {
+              shown: Layout;
+              geometry: GridGeometry | undefined;
+              held: Session | undefined;
+              rects: Readonly<Record<string, PixelRect>>;
+          }
+        | undefined;
+    function rectsOf(
+        shown: Layout,
+        geometry: GridGeometry | undefined,
+    ): Readonly<Record<string, PixelRect>> {
+        const held = session && drawn(session) ? session : undefined;
+        if (
+            boxed?.shown === shown &&
+            boxed.held === held &&
+            sameGeometry(boxed.geometry, geometry)
+        ) {
+            return boxed.rects;
+        }
+        const rects: Record<string, PixelRect> = {};
+        if (geometry) {
+            for (const item of shown)
+                rects[item.id] = itemPixels(geometry, item);
+            // the item a pointer holds stays where it started: the engine draws it at the pointer
+            if (held) rects[held.itemId] = held.startRect;
+        }
+        boxed = { shown, geometry, held, rects };
+        return rects;
+    }
+
+    function sameGeometry(
+        a: GridGeometry | undefined,
+        b: GridGeometry | undefined,
+    ): boolean {
+        return (
+            a?.width === b?.width &&
+            a?.cols === b?.cols &&
+            a?.rowHeight === b?.rowHeight &&
+            a?.gap[0] === b?.gap[0] &&
+            a?.gap[1] === b?.gap[1] &&
+            a?.padding[0] === b?.padding[0] &&
+            a?.padding[1] === b?.padding[1]
+        );
     }
 
     /** The committed items by id, built once per layout. */
@@ -482,12 +520,7 @@ export function createGridLayoutEngine(
             a.draggable === b.draggable &&
             a.resizable === b.resizable &&
             a.dropRefused === b.dropRefused &&
-            a.geometry?.cols === b.geometry?.cols &&
-            a.geometry?.rowHeight === b.geometry?.rowHeight &&
-            a.geometry?.gap[0] === b.geometry?.gap[0] &&
-            a.geometry?.gap[1] === b.geometry?.gap[1] &&
-            a.geometry?.padding[0] === b.geometry?.padding[0] &&
-            a.geometry?.padding[1] === b.geometry?.padding[1]
+            sameGeometry(a.geometry, b.geometry)
         );
     }
 
@@ -1353,13 +1386,16 @@ export function createGridLayoutEngine(
                 // the release's own position counts, whatever the frame had not drawn yet
                 current.pending = up;
                 frame(current);
-                commit(
-                    current,
-                    up,
-                    current.outside && current.kind === "move"
-                        ? elementAt(doc, up, current.element)
-                        : null,
-                );
+                // a listener of that frame ended the gesture (a cancel, a command): none to commit
+                if (session === current) {
+                    commit(
+                        current,
+                        up,
+                        current.outside && current.kind === "move"
+                            ? elementAt(doc, up, current.element)
+                            : null,
+                    );
+                }
                 swallowClick(doc);
             }),
             listen(doc, "pointercancel", (gone) => {
@@ -1807,7 +1843,8 @@ export function createGridLayoutEngine(
         current.data = last.data;
         current.pending = event;
         frame(current);
-        land(current, event);
+        // a listener of that frame ended the gesture: nothing lands
+        if (session === current) land(current, event);
     }
 
     // ─── the keyboard ───────────────────────────────────────────────────────────────────────
@@ -1977,12 +2014,27 @@ export function createGridLayoutEngine(
         };
     }
 
+    /** An item's drag handle, when it has one. */
+    function handleOf(itemId: string): HTMLElement | undefined {
+        for (const [element, owner] of dragHandles) {
+            if (owner === itemId) return element;
+        }
+        return undefined;
+    }
+
+    /** An item got or lost its drag handles: a new set, and a view, only when that changed. */
+    function setHandled(itemId: string, has: boolean): void {
+        if (handled.has(itemId) === has) return;
+        const next = new Set(handled);
+        if (has) next.add(itemId);
+        else next.delete(itemId);
+        handled = next;
+        update();
+    }
+
     /** Focuses an item's tab stop: its drag handle when it has one. */
     function focusItem(itemId: string): boolean {
-        const handle = [...dragHandles].find(
-            ([, owner]) => owner === itemId,
-        )?.[0];
-        const element = handle ?? items.get(itemId);
+        const element = handleOf(itemId) ?? items.get(itemId);
         if (!element) return false;
         element.focus();
         return true;
@@ -2136,15 +2188,16 @@ export function createGridLayoutEngine(
                 };
             },
             registerDragHandle(itemId, element) {
+                const previous = dragHandles.get(element);
                 const unregister = registerIn(dragHandles, element, itemId);
-                const refresh = () => {
-                    handled = new Set(dragHandles.values());
-                    update();
-                };
-                refresh();
+                // an element registered again for another item no longer handles the first
+                if (previous !== undefined && previous !== itemId) {
+                    setHandled(previous, handleOf(previous) !== undefined);
+                }
+                setHandled(itemId, true);
                 return () => {
                     unregister();
-                    refresh();
+                    setHandled(itemId, handleOf(itemId) !== undefined);
                 };
             },
             registerResizeHandle(itemId, side, element) {

@@ -307,6 +307,36 @@ describe("dragging with a pointer", () => {
         });
     });
 
+    it("tells a view only when an item gets its first drag handle or loses its last, at once", () => {
+        const grid = setup(two());
+        const boxes = grid.view().rects;
+        const first = grid.child("a", "span");
+        const second = grid.child("a", "span");
+        let told = grid.views();
+        const removeFirst = grid.engine.adapter.registerDragHandle("a", first);
+        expect(grid.view().handled.has("a")).toBe(true);
+        expect(grid.views()).toBe(told + 1);
+        // nothing moved: the same boxes
+        expect(grid.view().rects).toBe(boxes);
+        told = grid.views();
+        const removeSecond = grid.engine.adapter.registerDragHandle(
+            "a",
+            second,
+        );
+        removeFirst();
+        expect(grid.views()).toBe(told);
+        expect(grid.view().handled.has("a")).toBe(true);
+        removeSecond();
+        expect(grid.view().handled.has("a")).toBe(false);
+        expect(grid.views()).toBe(told + 1);
+        // an element handed to another item no longer handles the first
+        grid.engine.adapter.registerDragHandle("a", first);
+        const removeFromB = grid.engine.adapter.registerDragHandle("b", first);
+        expect([...grid.view().handled]).toEqual(["b"]);
+        removeFromB();
+        expect(grid.view().handled.size).toBe(0);
+    });
+
     it("ignores a press inside a grid nested in an item", () => {
         const grid = setup(two());
         const nested = grid.child("a");
